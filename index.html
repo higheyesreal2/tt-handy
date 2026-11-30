@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 7</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 9</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -89,8 +89,8 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 let peer = null, cmd = null, mot = null, wake = null;
 let sensorSeen = false, gyroSeen = false, motionEvents = 0;
 let sens = parseFloat(store.get('tt-sens', '1')) || 1, flip = store.get('tt-flip', '0') === '1';
-const S = { x: 0.2, y: 0, gvx: 0, gvy: 0, hv: { x: 0, y: 0, z: 0 }, gs: (/iPad|iPhone|iPod/.test(navigator.userAgent) || /[?&]ios=1/.test(location.search)) ? -1 : 1, up: { x: 0, y: 0, z: 1 }, a: null, b: 0, g: 0, lastT: 0, lastM: 0, cal: null, lastSend: 0, roll: 0 };
-const HAND_K = 2.0;   // Handgeschwindigkeit (m/s) → Schwung im Spiel
+const S = { off: { x: 0, y: 0 }, holdUntil: 0, wasHolding: false, x: 0.2, y: 0, gvx: 0, gvy: 0, hv: { x: 0, y: 0, z: 0 }, gs: (/iPad|iPhone|iPod/.test(navigator.userAgent) || /[?&]ios=1/.test(location.search)) ? -1 : 1, up: { x: 0, y: 0, z: 1 }, a: null, b: 0, g: 0, lastT: 0, lastM: 0, cal: null, lastSend: 0, roll: 0 };
+const HAND_K = 2.8;   // im Spiel schwingt man sanfter als im Test (gemessen: Stärke 1,5–3 statt 6–8)   // Handgeschwindigkeit (m/s) → Schwung im Spiel
 const DEG_FULL = 30;   // so viele Grad Drehung = Schläger von der Mitte bis an den Rand
 
 $('sens').value = sens; $('sensV').textContent = sens.toFixed(2);
@@ -140,7 +140,7 @@ $('goBtn').addEventListener('click', async () => {
       cmd.on('open', () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
         $('connect').classList.add('hidden');
-        sendCmd({ k: 'hello', ver: 7, ua: navigator.userAgent, ios: IOS });
+        sendCmd({ k: 'hello', ver: 9, ua: navigator.userAgent, ios: IOS });
         $('pad').classList.add('hidden'); $('calib').classList.remove('hidden');
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
@@ -181,7 +181,7 @@ function calibrate() {
   for (const c of cands) { const w = rot(Q, c), h = Math.hypot(w.x, w.y); if (h > bh) { bh = h; best = c; } }
   const fw = rot(Q, best), hl = Math.hypot(fw.x, fw.y) || 1;
   S.cal = { fdev: best, F: { x: fw.x / hl, y: fw.y / hl, z: 0 }, pitch0: Math.asin(clamp(fw.z, -1, 1)), yaw: 0 };
-  S.x = 0.2; S.y = 0; S.hv = { x: 0, y: 0, z: 0 };
+  S.x = 0.2; S.y = 0; S.hv = { x: 0, y: 0, z: 0 }; S.off = { x: 0, y: 0 }; S.holdUntil = 0; S.wasHolding = false;
   // Vorzeichen der Beschleunigung prüfen (iPhone liefert sie umgekehrt): beim Stillhalten zeigt sie nach oben
   if (S.lastAg) { const up = rotInv(Q, UP), d = dot(S.lastAg, up); if (Math.abs(d) > 7) S.gs = d > 0 ? 1 : -1; }
   sendCmd({ k: 'cal', hold: best.y ? 'fernbedienung' : 'schlaeger' });
@@ -235,12 +235,23 @@ addEventListener('devicemotion', e => {
   const pitch = Math.asin(clamp(fw.z, -1, 1)) - S.cal.pitch0;
   const fl = flip ? -1 : 1;
   // hoch/runter verstärkt: das Handy wird beim Zielen weniger gekippt als gedreht (gemessen: nur ~0,4 statt 1)
-  const nx = clamp(0.2 - fl * S.cal.yaw / R / DEG_FULL * sens, -1, 1), ny = clamp(pitch / R / DEG_FULL * sens * 1.8, -1, 1);
+  const nx0 = 0.2 - fl * S.cal.yaw / R / DEG_FULL * sens, ny0 = pitch / R / DEG_FULL * sens * 1.8;
   // Drehgeschwindigkeit direkt aus dem Gyroskop (im Raum), nicht aus Positionsänderungen → keine Ausreißer am Rand
   // Querachse der AKTUELLEN Zeigerichtung (nicht der Mitte) – sonst falsches Vorzeichen bei großen Drehungen
   const ww = rot(Q, w), rgt = hl > 0.15 ? { x: fw.y / hl, y: -fw.x / hl, z: 0 } : { x: F.y, y: -F.x, z: 0 };
   S.gvx = clamp(-fl * ww.z / R / DEG_FULL * sens, -8, 8); S.gvy = clamp(dot(ww, rgt) / R / DEG_FULL * sens, -8, 8);
-  S.x = nx; S.y = ny;
+  // Beim Schwingen (schnelle Drehung oder starke Beschleunigung) bleibt der Schläger stehen:
+  // die Drehung beim Ausholen/Durchschwingen ändert beim echten Schläger den Winkel, nicht die Position.
+  // Danach geht es ohne Sprung von der gehaltenen Stelle aus weiter.
+  const accM = la && la.x != null ? Math.hypot(la.x, la.y, la.z) : 0, rateM = Math.hypot(w.x, w.y, w.z);
+  if (rateM > 2.0 || accM > 6) S.holdUntil = now + 120;
+  const holding = now < (S.holdUntil || 0);
+  if (holding) { S.wasHolding = true; }
+  else {
+    if (S.wasHolding) { S.off = { x: S.x - nx0, y: S.y - ny0 }; S.wasHolding = false; }
+    const k = Math.exp(-dt / 0.5); S.off.x *= k; S.off.y *= k;   // nach dem Schwung sanft zurück dorthin, wohin du zeigst
+    S.x = clamp(nx0 + S.off.x, -1, 1); S.y = clamp(ny0 + S.off.y, -1, 1);
+  }
 
   // Schwung: echte Handbewegung im Raum (rechts / vorn / oben), kurz aufaddiert
   let a = null;
@@ -277,7 +288,7 @@ function output(mode) {
   $('dot').style.left = (50 + S.x * 45) + '%'; $('dot').style.top = (50 - S.y * 40) + '%';
   // Schwung = echte Handbewegung + etwas Handgelenk-Drehung
   const fl = flip ? -1 : 1;
-  const vx = S.hv.x * HAND_K * fl + S.gvx * 0.5, vy = S.hv.z * HAND_K + S.gvy * 0.5, vf = Math.max(0, S.hv.y) * HAND_K;
+  const vx = S.hv.x * HAND_K * fl + S.gvx * 0.7, vy = S.hv.z * HAND_K + S.gvy * 0.7, vf = Math.max(0, S.hv.y) * HAND_K;
   $('speed').style.width = clamp(Math.hypot(vx, vy, vf) / 12 * 100, 0, 100) + '%';
   showSensor(mode);
   if (now - S.lastSend >= 12) {
@@ -289,7 +300,7 @@ function output(mode) {
 const tap = (el, fn) => el.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });
 tap($('toss'), () => { sendCmd({ k: 'toss' }); $('toss').classList.add('flash'); setTimeout(() => $('toss').classList.remove('flash'), 150); if (navigator.vibrate) navigator.vibrate(15); });
 tap($('calBtn'), () => { if (calibrate()) status('Mitte neu gesetzt.'); });
-tap($('calGo'), () => { status('Stillhalten …'); setTimeout(() => { if (calibrate()) { $('calib').classList.add('hidden'); $('pad').classList.remove('hidden'); status('Eingerichtet ✓ – los geht’s!'); if (navigator.vibrate) navigator.vibrate(60); } }, 400); });
+tap($('calGo'), () => { status('Stillhalten …'); setTimeout(() => { if (calibrate()) { $('calib').classList.add('hidden'); $('pad').classList.remove('hidden'); status(S.cal.fdev.y ? 'Eingerichtet ✓ (Fernbedienung): zeigen = zielen, schwingen = schlagen.' : 'Eingerichtet ✓ (Schläger): Der Schläger geht im Spiel automatisch zum Ball – du musst nur im richtigen Moment schwingen.'); if (navigator.vibrate) navigator.vibrate(60); } }, 400); });
 tap($('flipBtn'), () => { flip = !flip; store.set('tt-flip', flip ? '1' : '0'); $('flipBtn').classList.toggle('on', flip); });
 tap($('startBtn'), () => sendCmd({ k: 'start' }));
 $('sens').addEventListener('input', () => { sens = parseFloat($('sens').value); $('sensV').textContent = sens.toFixed(2); store.set('tt-sens', String(sens)); });
