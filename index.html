@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 5</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 6</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -45,9 +45,15 @@
     <button class="go" id="goBtn">Verbinden</button>
   </div>
 
+  <div id="calib" class="panel hidden">
+    <div style="font-size:22px;font-weight:800;margin-bottom:8px">Einrichten</div>
+    <p class="sub" style="font-size:16px">Halte das Handy <b>so, wie du spielen willst</b> (flach wie eine Fernbedienung oder hochkant wie ein Schläger) und <b>zeig Richtung Laptop</b>. Dann tippen – und kurz stillhalten.</p>
+    <button class="go" id="calGo">Bereit – das ist die Mitte</button>
+  </div>
+
   <div id="pad" class="hidden">
     <div class="panel">
-      <p class="sub"><b>So hältst du es:</b> wie eine Fernbedienung, Oberkante zeigt zum Laptop, Bildschirm nach oben.</p>
+      <p class="sub"><b>So spielst du:</b> so halten wie beim Einrichten.</p>
       <ol>
         <li>Zeigen = Schläger bewegen (links/rechts, hoch/runter)</li>
         <li>Mit dem <b>ganzen Arm</b> schwingen wie mit einem echten Schläger: <b>nach vorn-oben</b> = Topspin, <b>nach vorn-unten</b> = Schupf, <b>gerade nach vorn</b> = Konter, <b>zur Seite</b> = Richtung</li>
@@ -83,8 +89,8 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 let peer = null, cmd = null, mot = null, wake = null;
 let sensorSeen = false, gyroSeen = false, motionEvents = 0;
 let sens = parseFloat(store.get('tt-sens', '1')) || 1, flip = store.get('tt-flip', '0') === '1';
-const S = { x: 0.2, y: 0, gvx: 0, gvy: 0, hv: { x: 0, y: 0, z: 0 }, gs: 1, up: { x: 0, y: 0, z: 1 }, a: null, b: 0, g: 0, lastT: 0, lastM: 0, cal: null, lastSend: 0, roll: 0 };
-const HAND_K = 2.4;   // Handgeschwindigkeit (m/s) → Schwung im Spiel
+const S = { x: 0.2, y: 0, gvx: 0, gvy: 0, hv: { x: 0, y: 0, z: 0 }, gs: (/iPad|iPhone|iPod/.test(navigator.userAgent) || /[?&]ios=1/.test(location.search)) ? -1 : 1, up: { x: 0, y: 0, z: 1 }, a: null, b: 0, g: 0, lastT: 0, lastM: 0, cal: null, lastSend: 0, roll: 0 };
+const HAND_K = 2.0;   // Handgeschwindigkeit (m/s) → Schwung im Spiel
 const DEG_FULL = 30;   // so viele Grad Drehung = Schläger von der Mitte bis an den Rand
 
 $('sens').value = sens; $('sensV').textContent = sens.toFixed(2);
@@ -133,9 +139,9 @@ $('goBtn').addEventListener('click', async () => {
       cmd = peer.connect(id, { reliable: true, serialization: 'json', metadata: { ch: 'c' } });
       cmd.on('open', () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
-        $('connect').classList.add('hidden'); $('pad').classList.remove('hidden');
-        recenter();
-        sendCmd({ k: 'hello', ver: 5, ua: navigator.userAgent });
+        $('connect').classList.add('hidden');
+        sendCmd({ k: 'hello', ver: 6, ua: navigator.userAgent, ios: IOS });
+        $('pad').classList.add('hidden'); $('calib').classList.remove('hidden');
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
       });
@@ -145,97 +151,117 @@ $('goBtn').addEventListener('click', async () => {
         else if (m.k === 'debug') S.debug = !!m.on;            // Test-Seite: Rohdaten mitschicken
         else if (m.k === 'ping') sendCmd({ k: 'pong', t: m.t }); // Verzögerung messen
       });
-      cmd.on('close', () => { status('Verbindung getrennt.'); $('pad').classList.add('hidden'); $('connect').classList.remove('hidden'); });
+      cmd.on('close', () => { status('Verbindung getrennt.'); $('pad').classList.add('hidden'); $('calib').classList.add('hidden'); $('connect').classList.remove('hidden'); });
     });
     peer.on('error', e => status(e.type === 'peer-unavailable' ? 'Kein Laptop mit diesem Code gefunden – Code prüfen.' : 'Fehler: ' + (e.type || e)));
   });
 });
 
-function recenter() { S.x = 0.2; S.y = 0; S.cal = null; S.hv = { x: 0, y: 0, z: 0 }; }
-
+// iPhone (Safari) benennt die Drehachsen anders als der Standard: alpha = um x, beta = um y, gamma = um z.
+// (mit echten iPhone-Messungen geprüft: Standard-Zuordnung 37° Fehler, iPhone-Zuordnung 11°)
+const IOS = /[?&]ios=1/.test(location.search) || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const R = Math.PI / 180;
-const wrapDeg = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
-// Zielrichtung aus der Lage des Handys (driftet nicht weg, aber etwas träger)
-function absAim() {
-  if (S.a == null || !S.cal) return null;
-  const yaw = wrapDeg(S.cal.a - S.a), pitch = S.b - S.cal.b;
-  return { x: clamp(0.2 + (flip ? -1 : 1) * yaw / DEG_FULL * sens, -1, 1), y: clamp(pitch / DEG_FULL * sens, -1, 1) };
-}
-// Handy-Achsen → Raum: rechts, vorne (Richtung Laptop), oben
-function toWorld(a) {
-  const al = ((S.a != null && S.cal ? S.a - S.cal.a : 0)) * R, be = (S.b || 0) * R, ga = (S.g || 0) * R;
-  const x1 = a.x * Math.cos(ga) + a.z * Math.sin(ga), y1 = a.y, z1 = -a.x * Math.sin(ga) + a.z * Math.cos(ga);
-  const y2 = y1 * Math.cos(be) - z1 * Math.sin(be), z2 = y1 * Math.sin(be) + z1 * Math.cos(be);
-  return { x: x1 * Math.cos(al) - y2 * Math.sin(al), y: x1 * Math.sin(al) + y2 * Math.cos(al), z: z2 };
-}
 
+// ---- Lage als Quaternion: eigene Berechnung aus Gyroskop + Schwerkraft (kein Springen bei hochkant/quer)
+let Q = null;
+const qmul = (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                         y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w });
+const qn = q => { const n = Math.hypot(q.w, q.x, q.y, q.z) || 1; return { w: q.w / n, x: q.x / n, y: q.y / n, z: q.z / n }; };
+const rot = (q, v) => { const p = qmul(qmul(q, { w: 0, ...v }), { w: q.w, x: -q.x, y: -q.y, z: -q.z }); return { x: p.x, y: p.y, z: p.z }; };   // Handy → Raum
+const rotInv = (q, v) => rot({ w: q.w, x: -q.x, y: -q.y, z: -q.z }, v);
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+function fromTo(a, b) { const w = 1 + dot(a, b); if (w < 1e-6) return { w: 0, x: 1, y: 0, z: 0 }; return qn({ w, x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }); }
+const UP = { x: 0, y: 0, z: 1 };
+
+// Einrichten: Haltung beim Tippen = Mitte. Zeigeachse = die Handy-Achse, die am waagerechtesten Richtung Laptop zeigt
+function calibrate() {
+  if (!Q) { status('Noch keine Sensordaten – Handy kurz bewegen.'); return false; }
+  const cands = [{ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }];   // Oberkante (Fernbedienung) oder Rückseite (Schläger)
+  let best = cands[0], bh = -1;
+  for (const c of cands) { const w = rot(Q, c), h = Math.hypot(w.x, w.y); if (h > bh) { bh = h; best = c; } }
+  const fw = rot(Q, best), hl = Math.hypot(fw.x, fw.y) || 1;
+  S.cal = { fdev: best, F: { x: fw.x / hl, y: fw.y / hl, z: 0 }, pitch0: Math.asin(clamp(fw.z, -1, 1)), yaw: 0 };
+  S.x = 0.2; S.y = 0; S.hv = { x: 0, y: 0, z: 0 };
+  // Vorzeichen der Beschleunigung prüfen (iPhone liefert sie umgekehrt): beim Stillhalten zeigt sie nach oben
+  if (S.lastAg) { const up = rotInv(Q, UP), d = dot(S.lastAg, up); if (Math.abs(d) > 7) S.gs = d > 0 ? 1 : -1; }
+  sendCmd({ k: 'cal', hold: best.y ? 'fernbedienung' : 'schlaeger' });
+  return true;
+}
+function recenter() { calibrate(); }
+
+// Rückfall ohne Gyroskop (älteres Verfahren über die Lage-Winkel)
 addEventListener('deviceorientation', e => {
   if (e.beta == null) return;
   S.a = e.alpha; S.b = e.beta; S.g = e.gamma || 0;
-  const b = e.beta * R, g = S.g * R;
-  S.up = { x: -Math.cos(b) * Math.sin(g), y: Math.sin(b), z: Math.cos(b) * Math.cos(g) };
   S.roll = clamp(S.g / 45, -1, 1);
-  if (!S.cal && e.alpha != null) S.cal = { a: e.alpha, b: e.beta };
-  if (!sensorSeen && cmd && cmd.open) status('Verbunden ✓ – halte das Handy Richtung Laptop.');
+  if (!sensorSeen && cmd && cmd.open) status('Verbunden ✓');
   sensorSeen = true;
-  // Rückfall ohne Gyroskop: Zielen direkt aus der Lage
-  if (!gyroSeen) {
-    const t = absAim(); if (!t) return;
+  if (!gyroSeen && e.alpha != null) {
+    if (!S.ecal) S.ecal = { a: e.alpha, b: e.beta };
+    let yaw = S.ecal.a - e.alpha; while (yaw > 180) yaw -= 360; while (yaw < -180) yaw += 360;
     const now = performance.now(), dt = Math.max(0.008, (now - (S.lastT || now - 16)) / 1000); S.lastT = now;
-    S.gvx = (t.x - S.x) / dt; S.gvy = (t.y - S.y) / dt; S.x = t.x; S.y = t.y;
+    const nx = clamp(0.2 + (flip ? -1 : 1) * yaw / DEG_FULL * sens, -1, 1), ny = clamp((e.beta - S.ecal.b) / DEG_FULL * sens, -1, 1);
+    S.gvx = (nx - S.x) / dt; S.gvy = (ny - S.y) / dt; S.x = nx; S.y = ny;
     output('Ausrichtung');
   }
 });
-
-// Echte Handbewegung (wie die Wii): Beschleunigung ohne Schwerkraft, im Raum, kurz aufaddiert = Schwunggeschwindigkeit
-function handMotion(e, dt) {
-  const ag = e.accelerationIncludingGravity, la = e.acceleration;
-  // Vorzeichen der Sensoren ist je nach Handy verschieden – an der Schwerkraft erkennen
-  if (ag && ag.x != null) {
-    const d = ag.x * S.up.x + ag.y * S.up.y + ag.z * S.up.z;
-    if (Math.abs(d) > 6) S.gs = d > 0 ? 1 : -1;
-  }
-  let a;
-  if (la && la.x != null) a = { x: la.x * S.gs, y: la.y * S.gs, z: la.z * S.gs };
-  else if (ag && ag.x != null) a = { x: ag.x * S.gs - 9.81 * S.up.x, y: ag.y * S.gs - 9.81 * S.up.y, z: ag.z * S.gs - 9.81 * S.up.z };
-  else return;
-  const w = toWorld(a);
-  const dzn = v => Math.abs(v) < 0.6 ? 0 : v - Math.sign(v) * 0.6;   // Rauschen weg
-  const keep = Math.exp(-dt / 0.22);                                    // vergisst alte Bewegung schnell
-  S.hv.x = (S.hv.x + dzn(w.x) * dt) * keep;
-  S.hv.y = (S.hv.y + dzn(w.y) * dt) * keep;
-  S.hv.z = (S.hv.z + dzn(w.z) * dt) * keep;
-}
 
 addEventListener('devicemotion', e => {
   motionEvents++;
   const now = performance.now();
   const dt = S.lastM ? clamp((now - S.lastM) / 1000, 0.001, 0.05) : 0.016; S.lastM = now;
-  handMotion(e, dt);
-  const rr = e.rotationRate;
-  if (S.debug) {
-    const r2 = v => v == null ? null : Math.round(v * 100) / 100, v3 = o => o && o.x != null ? { x: r2(o.x), y: r2(o.y), z: r2(o.z) } : null;
-    sendMot({ k: 'raw', t: Math.round(now), iv: e.interval, rr: rr && rr.alpha != null ? { a: r2(rr.alpha), b: r2(rr.beta), g: r2(rr.gamma) } : null,
-      la: v3(e.acceleration), ag: v3(e.accelerationIncludingGravity), o: { a: r2(S.a), b: r2(S.b), g: r2(S.g) }, gs: S.gs, hv: { x: r2(S.hv.x), y: r2(S.hv.y), z: r2(S.hv.z) } });
-  }
+  const ag = e.accelerationIncludingGravity, la = e.acceleration, rr = e.rotationRate;
+  if (!ag || ag.x == null) return;
+  const g = { x: ag.x * S.gs, y: ag.y * S.gs, z: ag.z * S.gs }, gl = Math.hypot(g.x, g.y, g.z);
+  S.lastAg = { x: ag.x, y: ag.y, z: ag.z };
   if (!rr || rr.alpha == null) return;
   gyroSeen = true; sensorSeen = true;
-  // Drehvektor im Handy-System: x = um die kurze Kante, y = um die lange Kante, z = aus dem Bildschirm
-  const w = { x: rr.beta || 0, y: rr.gamma || 0, z: rr.alpha || 0 }, up = S.up;
-  // Drehen um die Senkrechte (= links/rechts), egal wie das Handy gekippt ist
-  let yaw = w.x * up.x + w.y * up.y + w.z * up.z;
-  // Kippen um die waagerechte Querachse (= hoch/runter)
-  let rx = 1 - up.x * up.x, ry = -up.x * up.y, rz = -up.x * up.z; const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
-  let pitch = w.x * rx + w.y * ry + w.z * rz;
-  const soft = v => { const a = Math.abs(v), t = 4; return a < t ? v * a / t : v; };   // Zittern dämpfen
-  yaw = soft(yaw); pitch = soft(pitch);
-  const k = sens / DEG_FULL;
-  S.gvx = -yaw * k * (flip ? -1 : 1); S.gvy = pitch * k;
-  // Zielen: Gyro für schnelle Reaktion, Lage zieht sanft zurück → keine Drift, geradeaus = Mitte
-  S.x = clamp(S.x + S.gvx * dt, -1, 1); S.y = clamp(S.y + S.gvy * dt, -1, 1);
-  const t = absAim();
-  if (t) { const f = 1 - Math.exp(-dt / 0.35); S.x += (t.x - S.x) * f; S.y += (t.y - S.y) * f; }
+  // Drehrate im Handy-System (rad/s), je nach Handy richtig zugeordnet
+  const w = IOS ? { x: rr.alpha * R, y: rr.beta * R, z: rr.gamma * R } : { x: rr.beta * R, y: rr.gamma * R, z: rr.alpha * R };
+  if (!Q) { if (gl > 1) Q = fromTo({ x: g.x / gl, y: g.y / gl, z: g.z / gl }, UP); return; }
+  // Schwerkraft-Korrektur nur, wenn das Handy gerade nicht geschwungen wird
+  let ex = 0, ey = 0, ez = 0;
+  if (Math.abs(gl - 9.81) < 1.5) {
+    const m = { x: g.x / gl, y: g.y / gl, z: g.z / gl }, v = rotInv(Q, UP);
+    ex = m.y * v.z - m.z * v.y; ey = m.z * v.x - m.x * v.z; ez = m.x * v.y - m.y * v.x;
+  }
+  const K = 1.0, h = dt / 2;
+  Q = qn(qmul(Q, { w: 1, x: (w.x + K * ex) * h, y: (w.y + K * ey) * h, z: (w.z + K * ez) * h }));
+  if (!S.cal) { output('Gyro'); return; }
+
+  // Zielen: Richtung der Zeigeachse relativ zur Mitte
+  const fw = rot(Q, S.cal.fdev), hl = Math.hypot(fw.x, fw.y), F = S.cal.F;
+  if (hl > 0.15) { const yw = Math.atan2(F.x * fw.y - F.y * fw.x, F.x * fw.x + F.y * fw.y); if (Math.abs(yw) < 2.1) S.cal.yaw = yw; }   // links = positiv; nicht über ±120° umklappen
+  const pitch = Math.asin(clamp(fw.z, -1, 1)) - S.cal.pitch0;
+  const fl = flip ? -1 : 1;
+  const nx = clamp(0.2 - fl * S.cal.yaw / R / DEG_FULL * sens, -1, 1), ny = clamp(pitch / R / DEG_FULL * sens, -1, 1);
+  // Drehgeschwindigkeit direkt aus dem Gyroskop (im Raum), nicht aus Positionsänderungen → keine Ausreißer am Rand
+  // Querachse der AKTUELLEN Zeigerichtung (nicht der Mitte) – sonst falsches Vorzeichen bei großen Drehungen
+  const ww = rot(Q, w), rgt = hl > 0.15 ? { x: fw.y / hl, y: -fw.x / hl, z: 0 } : { x: F.y, y: -F.x, z: 0 };
+  S.gvx = clamp(-fl * ww.z / R / DEG_FULL * sens, -8, 8); S.gvy = clamp(dot(ww, rgt) / R / DEG_FULL * sens, -8, 8);
+  S.x = nx; S.y = ny;
+
+  // Schwung: echte Handbewegung im Raum (rechts / vorn / oben), kurz aufaddiert
+  let a = null;
+  if (la && la.x != null) a = { x: la.x * S.gs, y: la.y * S.gs, z: la.z * S.gs };
+  else { const up = rotInv(Q, UP); a = { x: g.x - 9.81 * up.x, y: g.y - 9.81 * up.y, z: g.z - 9.81 * up.z }; }
+  const aw = rot(Q, a), right = { x: F.y, y: -F.x, z: 0 };
+  const lat = dot(aw, right), fwd = dot(aw, F), upw = aw.z;
+  const dz = v => Math.abs(v) < 0.6 ? 0 : v - Math.sign(v) * 0.6;
+  const keep = Math.exp(-dt / 0.22);
+  S.hv.x = (S.hv.x + dz(lat) * dt) * keep; S.hv.y = (S.hv.y + dz(fwd) * dt) * keep; S.hv.z = (S.hv.z + dz(upw) * dt) * keep;
   output('Gyro');
+});
+
+// Test-Seite: Rohdaten mitschicken
+addEventListener('devicemotion', e => {
+  if (!S.debug) return;
+  const now = performance.now(), rr = e.rotationRate;
+  const r2 = v => v == null ? null : Math.round(v * 100) / 100, v3 = o => o && o.x != null ? { x: r2(o.x), y: r2(o.y), z: r2(o.z) } : null;
+  sendMot({ k: 'raw', t: Math.round(now), iv: e.interval, rr: rr && rr.alpha != null ? { a: r2(rr.alpha), b: r2(rr.beta), g: r2(rr.gamma) } : null,
+    la: v3(e.acceleration), ag: v3(e.accelerationIncludingGravity), o: { a: r2(S.a), b: r2(S.b), g: r2(S.g) }, gs: S.gs,
+    q: Q ? { w: Math.round(Q.w * 1e4) / 1e4, x: Math.round(Q.x * 1e4) / 1e4, y: Math.round(Q.y * 1e4) / 1e4, z: Math.round(Q.z * 1e4) / 1e4 } : null,
+    cal: !!S.cal, hv: { x: r2(S.hv.x), y: r2(S.hv.y), z: r2(S.hv.z) }, xy: { x: r2(S.x), y: r2(S.y) } });
 });
 
 let shownMode = '';
@@ -261,7 +287,8 @@ function output(mode) {
 
 const tap = (el, fn) => el.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });
 tap($('toss'), () => { sendCmd({ k: 'toss' }); $('toss').classList.add('flash'); setTimeout(() => $('toss').classList.remove('flash'), 150); if (navigator.vibrate) navigator.vibrate(15); });
-tap($('calBtn'), () => { recenter(); status('Mitte neu gesetzt.'); });
+tap($('calBtn'), () => { if (calibrate()) status('Mitte neu gesetzt.'); });
+tap($('calGo'), () => { status('Stillhalten …'); setTimeout(() => { if (calibrate()) { $('calib').classList.add('hidden'); $('pad').classList.remove('hidden'); status('Eingerichtet ✓ – los geht’s!'); if (navigator.vibrate) navigator.vibrate(60); } }, 400); });
 tap($('flipBtn'), () => { flip = !flip; store.set('tt-flip', flip ? '1' : '0'); $('flipBtn').classList.toggle('on', flip); });
 tap($('startBtn'), () => sendCmd({ k: 'start' }));
 $('sens').addEventListener('input', () => { sens = parseFloat($('sens').value); $('sensV').textContent = sens.toFixed(2); store.set('tt-sens', String(sens)); });
