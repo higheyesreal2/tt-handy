@@ -29,14 +29,15 @@
   #viz .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #2a3a70; }
   #dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #c8312f; border: 3px solid #c99a62; left: 50%; top: 50%; }
   #speed { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); width: 0; }
-  #mode { position: absolute; right: 8px; top: 6px; font-size: 12px; color: var(--dim); }
+  #sensor { font-size: 16px; font-weight: 700; padding: 10px 12px; border-radius: 10px; background: #0f1630; border: 1px solid var(--line); }
+  #sensor.ok { color: var(--ok); border-color: #2f7a55; } #sensor.warn { color: #ffd29a; border-color: #7a5a2f; }
   ol { margin: 6px 0 0; padding-left: 20px; color: var(--dim); font-size: 14px; line-height: 1.5; }
   label { color: var(--dim); font-size: 14px; white-space: nowrap; }
   input[type=range] { flex: 1; }
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger</h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 3</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -53,7 +54,8 @@
         <li>Schläger am Rand hängen geblieben? Einfach weiterdrehen oder „Mitte“ tippen</li>
       </ol>
     </div>
-    <div id="viz"><div class="mid"></div><div id="dot"></div><div id="speed"></div><div id="mode"></div></div>
+    <div id="sensor">Sensor: warte auf Daten …</div>
+    <div id="viz"><div class="mid"></div><div id="dot"></div><div id="speed"></div></div>
     <button id="toss">🏓 Tippen = Ball hochwerfen<small>(beim eigenen Aufschlag)</small></button>
     <div class="row">
       <button class="sec" id="calBtn">Mitte</button>
@@ -79,7 +81,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 
 let peer = null, cmd = null, mot = null, wake = null;
-let sensorSeen = false, gyroSeen = false;
+let sensorSeen = false, gyroSeen = false, motionEvents = 0;
 let sens = parseFloat(store.get('tt-sens', '1')) || 1, flip = store.get('tt-flip', '0') === '1';
 const S = { x: 0.2, y: 0, vx: 0, vy: 0, up: { x: 0, y: 0, z: 1 }, lastT: 0, cal: null, lastSend: 0, roll: 0 };
 const DEG_FULL = 30;   // so viele Grad Drehung = Schläger von der Mitte bis an den Rand
@@ -133,7 +135,7 @@ $('goBtn').addEventListener('click', async () => {
         $('connect').classList.add('hidden'); $('pad').classList.remove('hidden');
         recenter();
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
-        setTimeout(() => { if (!sensorSeen) status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); }, 2500);
+        setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
       });
       cmd.on('data', m => { if (m && m.k === 'buzz' && navigator.vibrate) navigator.vibrate(m.ms || 25); });
       cmd.on('close', () => { status('Verbindung getrennt.'); $('pad').classList.add('hidden'); $('connect').classList.remove('hidden'); });
@@ -167,6 +169,7 @@ addEventListener('deviceorientation', e => {
 // Gyroskop: Drehgeschwindigkeit (Grad/s) → Schläger bewegen und Schwunggeschwindigkeit
 addEventListener('devicemotion', e => {
   const rr = e.rotationRate;
+  motionEvents++;
   if (!rr || rr.alpha == null) return;
   gyroSeen = true; sensorSeen = true;
   const now = performance.now();
@@ -188,11 +191,18 @@ addEventListener('devicemotion', e => {
   output('Gyro');
 });
 
+let shownMode = '';
+function showSensor(mode) {
+  if (mode === shownMode) return; shownMode = mode;
+  const el = $('sensor');
+  if (mode === 'Gyro') { el.textContent = 'Sensor: Gyroskop ✓ (beste Steuerung)'; el.className = 'ok'; }
+  else { el.textContent = 'Sensor: nur Lage-Sensor – dein Handy meldet kein Gyroskop (Steuerung ungenauer)'; el.className = 'warn'; }
+}
 function output(mode) {
   const now = performance.now();
   $('dot').style.left = (50 + S.x * 45) + '%'; $('dot').style.top = (50 - S.y * 40) + '%';
   $('speed').style.width = clamp(Math.hypot(S.vx, S.vy) / 12 * 100, 0, 100) + '%';
-  $('mode').textContent = mode;
+  showSensor(mode);
   if (now - S.lastSend >= 12) {
     S.lastSend = now;
     sendMot({ k: 'p', x: +S.x.toFixed(4), y: +S.y.toFixed(4), vx: +S.vx.toFixed(3), vy: +S.vy.toFixed(3), r: +S.roll.toFixed(3) });
