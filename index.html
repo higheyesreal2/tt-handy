@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 6</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 7</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -140,7 +140,7 @@ $('goBtn').addEventListener('click', async () => {
       cmd.on('open', () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
         $('connect').classList.add('hidden');
-        sendCmd({ k: 'hello', ver: 6, ua: navigator.userAgent, ios: IOS });
+        sendCmd({ k: 'hello', ver: 7, ua: navigator.userAgent, ios: IOS });
         $('pad').classList.add('hidden'); $('calib').classList.remove('hidden');
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
@@ -234,7 +234,8 @@ addEventListener('devicemotion', e => {
   if (hl > 0.15) { const yw = Math.atan2(F.x * fw.y - F.y * fw.x, F.x * fw.x + F.y * fw.y); if (Math.abs(yw) < 2.1) S.cal.yaw = yw; }   // links = positiv; nicht über ±120° umklappen
   const pitch = Math.asin(clamp(fw.z, -1, 1)) - S.cal.pitch0;
   const fl = flip ? -1 : 1;
-  const nx = clamp(0.2 - fl * S.cal.yaw / R / DEG_FULL * sens, -1, 1), ny = clamp(pitch / R / DEG_FULL * sens, -1, 1);
+  // hoch/runter verstärkt: das Handy wird beim Zielen weniger gekippt als gedreht (gemessen: nur ~0,4 statt 1)
+  const nx = clamp(0.2 - fl * S.cal.yaw / R / DEG_FULL * sens, -1, 1), ny = clamp(pitch / R / DEG_FULL * sens * 1.8, -1, 1);
   // Drehgeschwindigkeit direkt aus dem Gyroskop (im Raum), nicht aus Positionsänderungen → keine Ausreißer am Rand
   // Querachse der AKTUELLEN Zeigerichtung (nicht der Mitte) – sonst falsches Vorzeichen bei großen Drehungen
   const ww = rot(Q, w), rgt = hl > 0.15 ? { x: fw.y / hl, y: -fw.x / hl, z: 0 } : { x: F.y, y: -F.x, z: 0 };
