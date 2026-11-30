@@ -35,17 +35,21 @@
   label { color: var(--dim); font-size: 14px; white-space: nowrap; }
   input[type=range] { flex: 1; }
   details.panel summary { color: var(--dim); font-size: 14px; cursor: pointer; }
-  #stickBox { flex: 1; min-height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  #stickBox { flex: 1; min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
   #stickBase { position: relative; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle, #1b2650 0%, #121a35 70%); border: 3px solid #33468a; touch-action: none; }
   #stickBase::before, #stickBase::after { content: ''; position: absolute; background: #2a3a70; }
   #stickBase::before { left: 50%; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; }
   #stickBase::after { top: 50%; left: 14px; right: 14px; height: 2px; margin-top: -1px; }
   #stickKnob { position: absolute; left: 50%; top: 50%; width: 82px; height: 82px; margin: -41px 0 0 -41px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffb07a, #ff7a3c 60%, #c4531c); box-shadow: 0 6px 18px rgba(0,0,0,.5); z-index: 1; pointer-events: none; }
   #stickBox small { color: var(--dim); font-size: 13px; }
+  .lab { position: absolute; color: #9fb0ea; font-size: 12px; font-weight: 700; pointer-events: none; }
+  .lab.t { top: -20px; left: 50%; transform: translateX(-50%); } .lab.b { bottom: -20px; left: 50%; transform: translateX(-50%); }
+  .lab.l { left: -18px; top: 50%; transform: translateY(-50%); } .lab.r { right: -18px; top: 50%; transform: translateY(-50%); }
+  #stickBox.help .lab.t, #stickBox.help .lab.b { display: none; }
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 10</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 11</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -72,7 +76,7 @@
     <div id="sensor">Sensor: warte auf Daten …</div>
     <div id="viz"><div class="mid"></div><div id="dot"></div><div id="speed"></div></div>
     <button id="toss">🏓 Tippen = Ball hochwerfen<small>(beim eigenen Aufschlag)</small></button>
-    <div id="stickBox"><div id="stickBase"><div id="stickKnob"></div></div><small>Daumen ziehen = laufen</small></div>
+    <div id="stickBox"><div id="stickBase"><span class="lab t">▲ Tisch</span><span class="lab b">▼ zurück</span><span class="lab l">◀</span><span class="lab r">▶</span><div id="stickKnob"></div></div><small id="stickHint">Daumen ziehen = laufen</small></div>
     <div class="row">
       <button class="sec" id="moveBtn">Laufen: Joystick</button>
       <button class="sec" id="calBtn">Mitte</button>
@@ -151,7 +155,7 @@ $('goBtn').addEventListener('click', async () => {
       cmd.on('open', () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
         $('connect').classList.add('hidden');
-        sendCmd({ k: 'hello', ver: 10, ua: navigator.userAgent, ios: IOS });
+        sendCmd({ k: 'hello', ver: 11, ua: navigator.userAgent, ios: IOS });
         $('pad').classList.add('hidden'); $('calib').classList.remove('hidden');
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
@@ -311,11 +315,15 @@ function output(mode) {
 
 // ---- Joystick zum Laufen (Daumen) ----
 const J = { x: 0, y: 0, id: null };
-let moveMode = store.get('tt-move', 'stick');
+// Laufen: 'auto' = Spiel läuft für dich, 'help' = links/rechts selbst (vor/zurück macht das Spiel), 'stick' = ganz selbst
+const MOVE_LABEL = { auto: 'Laufen: Automatisch', help: 'Laufen: Mit Hilfe', stick: 'Laufen: Selbst' };
+let moveMode = store.get('tt-move2', 'help');
 function showMove() {
-  $('moveBtn').textContent = moveMode === 'stick' ? 'Laufen: Joystick' : 'Laufen: Automatisch';
-  $('moveBtn').classList.toggle('on', moveMode === 'stick');
-  $('stickBox').classList.toggle('hidden', moveMode !== 'stick');
+  $('moveBtn').textContent = MOVE_LABEL[moveMode] || MOVE_LABEL.help;
+  $('moveBtn').classList.toggle('on', moveMode !== 'auto');
+  $('stickBox').classList.toggle('hidden', moveMode === 'auto');
+  $('stickBox').classList.toggle('help', moveMode === 'help');
+  $('stickHint').textContent = moveMode === 'help' ? 'Daumen links/rechts = laufen · vor/zurück macht das Spiel' : 'Daumen ziehen = laufen (hoch = zum Tisch)';
 }
 showMove();
 (() => {
@@ -338,7 +346,7 @@ tap($('calBtn'), () => { if (calibrate()) status('Mitte neu gesetzt.'); });
 tap($('calGo'), () => { status('Stillhalten …'); setTimeout(() => { if (calibrate()) { $('calib').classList.add('hidden'); $('pad').classList.remove('hidden'); status(S.cal.fdev.y ? 'Eingerichtet ✓ (Fernbedienung): zeigen = zielen, schwingen = schlagen.' : 'Eingerichtet ✓ (Schläger): Der Schläger geht im Spiel automatisch zum Ball – du musst nur im richtigen Moment schwingen.'); if (navigator.vibrate) navigator.vibrate(60); } }, 400); });
 tap($('flipBtn'), () => { flip = !flip; store.set('tt-flip', flip ? '1' : '0'); $('flipBtn').classList.toggle('on', flip); });
 tap($('startBtn'), () => sendCmd({ k: 'start' }));
-tap($('moveBtn'), () => { moveMode = moveMode === 'stick' ? 'auto' : 'stick'; store.set('tt-move', moveMode); showMove(); sendCmd({ k: 'move', mode: moveMode }); });
+tap($('moveBtn'), () => { moveMode = moveMode === 'auto' ? 'help' : moveMode === 'help' ? 'stick' : 'auto'; store.set('tt-move2', moveMode); showMove(); sendCmd({ k: 'move', mode: moveMode }); });
 $('sens').addEventListener('input', () => { sens = parseFloat($('sens').value); $('sensV').textContent = sens.toFixed(2); store.set('tt-sens', String(sens)); });
 </script>
 </body>
