@@ -21,11 +21,11 @@
   #status { color: #ffd29a; font-size: 15px; min-height: 20px; }
   .hidden { display: none !important; }
   #pad { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-  #toss { flex: 1; min-height: 150px; background: radial-gradient(circle at 50% 40%, #24356f, #121a35); border: 2px solid #33468a; color: #fff; font-size: 22px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  #toss { flex: 0 0 auto; min-height: 76px; background: radial-gradient(circle at 50% 40%, #24356f, #121a35); border: 2px solid #33468a; color: #fff; font-size: 22px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
   #toss small { color: var(--dim); font-weight: 400; font-size: 14px; }
   #toss.flash { background: #2d6bd6; }
   .row { display: flex; gap: 10px; align-items: center; }
-  #viz { position: relative; height: 90px; border-radius: 12px; background: #0f1630; border: 1px solid var(--line); overflow: hidden; }
+  #viz { position: relative; height: 56px; border-radius: 12px; background: #0f1630; border: 1px solid var(--line); overflow: hidden; }
   #viz .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #2a3a70; }
   #dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #c8312f; border: 3px solid #c99a62; left: 50%; top: 50%; }
   #speed { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); width: 0; }
@@ -34,10 +34,18 @@
   ol { margin: 6px 0 0; padding-left: 20px; color: var(--dim); font-size: 14px; line-height: 1.5; }
   label { color: var(--dim); font-size: 14px; white-space: nowrap; }
   input[type=range] { flex: 1; }
+  details.panel summary { color: var(--dim); font-size: 14px; cursor: pointer; }
+  #stickBox { flex: 1; min-height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  #stickBase { position: relative; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle, #1b2650 0%, #121a35 70%); border: 3px solid #33468a; touch-action: none; }
+  #stickBase::before, #stickBase::after { content: ''; position: absolute; background: #2a3a70; }
+  #stickBase::before { left: 50%; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; }
+  #stickBase::after { top: 50%; left: 14px; right: 14px; height: 2px; margin-top: -1px; }
+  #stickKnob { position: absolute; left: 50%; top: 50%; width: 82px; height: 82px; margin: -41px 0 0 -41px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffb07a, #ff7a3c 60%, #c4531c); box-shadow: 0 6px 18px rgba(0,0,0,.5); z-index: 1; pointer-events: none; }
+  #stickBox small { color: var(--dim); font-size: 13px; }
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 9</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 10</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -52,18 +60,21 @@
   </div>
 
   <div id="pad" class="hidden">
-    <div class="panel">
-      <p class="sub"><b>So spielst du:</b> so halten wie beim Einrichten.</p>
+    <details class="panel">
+      <summary><b>So spielst du</b> (antippen)</summary>
       <ol>
         <li>Zeigen = Schläger bewegen (links/rechts, hoch/runter)</li>
         <li>Mit dem <b>ganzen Arm</b> schwingen wie mit einem echten Schläger: <b>nach vorn-oben</b> = Topspin, <b>nach vorn-unten</b> = Schupf, <b>gerade nach vorn</b> = Konter, <b>zur Seite</b> = Richtung</li>
         <li>Schläger am Rand hängen geblieben? Einfach weiterdrehen oder „Mitte“ tippen</li>
+        <li><b>Joystick</b>: mit dem Daumen laufen (hoch = zum Tisch, runter = zurück)</li>
       </ol>
-    </div>
+    </details>
     <div id="sensor">Sensor: warte auf Daten …</div>
     <div id="viz"><div class="mid"></div><div id="dot"></div><div id="speed"></div></div>
     <button id="toss">🏓 Tippen = Ball hochwerfen<small>(beim eigenen Aufschlag)</small></button>
+    <div id="stickBox"><div id="stickBase"><div id="stickKnob"></div></div><small>Daumen ziehen = laufen</small></div>
     <div class="row">
+      <button class="sec" id="moveBtn">Laufen: Joystick</button>
       <button class="sec" id="calBtn">Mitte</button>
       <button class="sec" id="flipBtn">Links/Rechts tauschen</button>
       <button class="sec" id="startBtn">Spiel starten</button>
@@ -140,7 +151,7 @@ $('goBtn').addEventListener('click', async () => {
       cmd.on('open', () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
         $('connect').classList.add('hidden');
-        sendCmd({ k: 'hello', ver: 9, ua: navigator.userAgent, ios: IOS });
+        sendCmd({ k: 'hello', ver: 10, ua: navigator.userAgent, ios: IOS });
         $('pad').classList.add('hidden'); $('calib').classList.remove('hidden');
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
@@ -185,6 +196,7 @@ function calibrate() {
   // Vorzeichen der Beschleunigung prüfen (iPhone liefert sie umgekehrt): beim Stillhalten zeigt sie nach oben
   if (S.lastAg) { const up = rotInv(Q, UP), d = dot(S.lastAg, up); if (Math.abs(d) > 7) S.gs = d > 0 ? 1 : -1; }
   sendCmd({ k: 'cal', hold: best.y ? 'fernbedienung' : 'schlaeger' });
+  sendCmd({ k: 'move', mode: moveMode });
   return true;
 }
 function recenter() { calibrate(); }
@@ -293,9 +305,32 @@ function output(mode) {
   showSensor(mode);
   if (now - S.lastSend >= 12) {
     S.lastSend = now;
-    sendMot({ k: 'p', x: +S.x.toFixed(4), y: +S.y.toFixed(4), vx: +vx.toFixed(3), vy: +vy.toFixed(3), vf: +vf.toFixed(3), r: +S.roll.toFixed(3) });
+    sendMot({ k: 'p', x: +S.x.toFixed(4), y: +S.y.toFixed(4), vx: +vx.toFixed(3), vy: +vy.toFixed(3), vf: +vf.toFixed(3), r: +S.roll.toFixed(3), jx: +J.x.toFixed(3), jy: +J.y.toFixed(3) });
   }
 }
+
+// ---- Joystick zum Laufen (Daumen) ----
+const J = { x: 0, y: 0, id: null };
+let moveMode = store.get('tt-move', 'stick');
+function showMove() {
+  $('moveBtn').textContent = moveMode === 'stick' ? 'Laufen: Joystick' : 'Laufen: Automatisch';
+  $('moveBtn').classList.toggle('on', moveMode === 'stick');
+  $('stickBox').classList.toggle('hidden', moveMode !== 'stick');
+}
+showMove();
+(() => {
+  const base = $('stickBase'), knob = $('stickKnob');
+  const move = e => {
+    const r = base.getBoundingClientRect(), rad = r.width / 2 - 24;
+    let dx = (e.clientX - (r.left + r.width / 2)) / rad, dy = (e.clientY - (r.top + r.height / 2)) / rad;
+    const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
+    J.x = dx; J.y = -dy; knob.style.transform = `translate(${dx * rad}px, ${dy * rad}px)`;
+  };
+  const end = e => { if (e.pointerId !== J.id) return; J.id = null; J.x = 0; J.y = 0; knob.style.transform = ''; };
+  base.addEventListener('pointerdown', e => { e.preventDefault(); J.id = e.pointerId; try { base.setPointerCapture(e.pointerId); } catch (x) {} move(e); });
+  base.addEventListener('pointermove', e => { if (e.pointerId === J.id) { e.preventDefault(); move(e); } });
+  base.addEventListener('pointerup', end); base.addEventListener('pointercancel', end); base.addEventListener('lostpointercapture', end);
+})();
 
 const tap = (el, fn) => el.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });
 tap($('toss'), () => { sendCmd({ k: 'toss' }); $('toss').classList.add('flash'); setTimeout(() => $('toss').classList.remove('flash'), 150); if (navigator.vibrate) navigator.vibrate(15); });
@@ -303,6 +338,7 @@ tap($('calBtn'), () => { if (calibrate()) status('Mitte neu gesetzt.'); });
 tap($('calGo'), () => { status('Stillhalten …'); setTimeout(() => { if (calibrate()) { $('calib').classList.add('hidden'); $('pad').classList.remove('hidden'); status(S.cal.fdev.y ? 'Eingerichtet ✓ (Fernbedienung): zeigen = zielen, schwingen = schlagen.' : 'Eingerichtet ✓ (Schläger): Der Schläger geht im Spiel automatisch zum Ball – du musst nur im richtigen Moment schwingen.'); if (navigator.vibrate) navigator.vibrate(60); } }, 400); });
 tap($('flipBtn'), () => { flip = !flip; store.set('tt-flip', flip ? '1' : '0'); $('flipBtn').classList.toggle('on', flip); });
 tap($('startBtn'), () => sendCmd({ k: 'start' }));
+tap($('moveBtn'), () => { moveMode = moveMode === 'stick' ? 'auto' : 'stick'; store.set('tt-move', moveMode); showMove(); sendCmd({ k: 'move', mode: moveMode }); });
 $('sens').addEventListener('input', () => { sens = parseFloat($('sens').value); $('sensV').textContent = sens.toFixed(2); store.set('tt-sens', String(sens)); });
 </script>
 </body>
