@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 4</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 5</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -135,10 +135,16 @@ $('goBtn').addEventListener('click', async () => {
         status('Verbunden ✓ – halte das Handy Richtung Laptop.');
         $('connect').classList.add('hidden'); $('pad').classList.remove('hidden');
         recenter();
+        sendCmd({ k: 'hello', ver: 5, ua: navigator.userAgent });
         mot = peer.connect(id, { reliable: false, serialization: 'json', metadata: { ch: 'm' } });
         setTimeout(() => { if (!sensorSeen) { status('Keine Bewegungsdaten – unterstützt dein Handy Bewegungssensoren?'); $('sensor').textContent = 'Sensor: keine Daten (' + motionEvents + ' Bewegungs-Ereignisse)'; $('sensor').className = 'warn'; } }, 2500);
       });
-      cmd.on('data', m => { if (m && m.k === 'buzz' && navigator.vibrate) navigator.vibrate(m.ms || 25); });
+      cmd.on('data', m => {
+        if (!m) return;
+        if (m.k === 'buzz' && navigator.vibrate) navigator.vibrate(m.ms || 25);
+        else if (m.k === 'debug') S.debug = !!m.on;            // Test-Seite: Rohdaten mitschicken
+        else if (m.k === 'ping') sendCmd({ k: 'pong', t: m.t }); // Verzögerung messen
+      });
       cmd.on('close', () => { status('Verbindung getrennt.'); $('pad').classList.add('hidden'); $('connect').classList.remove('hidden'); });
     });
     peer.on('error', e => status(e.type === 'peer-unavailable' ? 'Kein Laptop mit diesem Code gefunden – Code prüfen.' : 'Fehler: ' + (e.type || e)));
@@ -207,6 +213,11 @@ addEventListener('devicemotion', e => {
   const dt = S.lastM ? clamp((now - S.lastM) / 1000, 0.001, 0.05) : 0.016; S.lastM = now;
   handMotion(e, dt);
   const rr = e.rotationRate;
+  if (S.debug) {
+    const r2 = v => v == null ? null : Math.round(v * 100) / 100, v3 = o => o && o.x != null ? { x: r2(o.x), y: r2(o.y), z: r2(o.z) } : null;
+    sendMot({ k: 'raw', t: Math.round(now), iv: e.interval, rr: rr && rr.alpha != null ? { a: r2(rr.alpha), b: r2(rr.beta), g: r2(rr.gamma) } : null,
+      la: v3(e.acceleration), ag: v3(e.accelerationIncludingGravity), o: { a: r2(S.a), b: r2(S.b), g: r2(S.g) }, gs: S.gs, hv: { x: r2(S.hv.x), y: r2(S.hv.y), z: r2(S.hv.z) } });
+  }
   if (!rr || rr.alpha == null) return;
   gyroSeen = true; sensorSeen = true;
   // Drehvektor im Handy-System: x = um die kurze Kante, y = um die lange Kante, z = aus dem Bildschirm
