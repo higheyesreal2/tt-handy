@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 3</small></h1></div>
+  <div><h1>Tisch<span>tennis</span> · Handy-Schläger <small style="font-size:13px;color:#7f8cc4;font-weight:400">Version 4</small></h1></div>
 
   <div id="connect" class="panel">
     <p class="sub">Am Laptop im Menü auf <b>„Handy verbinden“</b> klicken und den QR-Code scannen – oder den Code hier eingeben.</p>
@@ -49,8 +49,8 @@
     <div class="panel">
       <p class="sub"><b>So hältst du es:</b> wie eine Fernbedienung, Oberkante zeigt zum Laptop, Bildschirm nach oben.</p>
       <ol>
-        <li>Drehen = Schläger bewegen (links/rechts, hoch/runter)</li>
-        <li>Schnell <b>nach oben</b> schwingen = Topspin, <b>nach unten</b> = Schupf, <b>zur Seite</b> = Richtung</li>
+        <li>Zeigen = Schläger bewegen (links/rechts, hoch/runter)</li>
+        <li>Mit dem <b>ganzen Arm</b> schwingen wie mit einem echten Schläger: <b>nach vorn-oben</b> = Topspin, <b>nach vorn-unten</b> = Schupf, <b>gerade nach vorn</b> = Konter, <b>zur Seite</b> = Richtung</li>
         <li>Schläger am Rand hängen geblieben? Einfach weiterdrehen oder „Mitte“ tippen</li>
       </ol>
     </div>
@@ -83,7 +83,8 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 let peer = null, cmd = null, mot = null, wake = null;
 let sensorSeen = false, gyroSeen = false, motionEvents = 0;
 let sens = parseFloat(store.get('tt-sens', '1')) || 1, flip = store.get('tt-flip', '0') === '1';
-const S = { x: 0.2, y: 0, vx: 0, vy: 0, up: { x: 0, y: 0, z: 1 }, lastT: 0, cal: null, lastSend: 0, roll: 0 };
+const S = { x: 0.2, y: 0, gvx: 0, gvy: 0, hv: { x: 0, y: 0, z: 0 }, gs: 1, up: { x: 0, y: 0, z: 1 }, a: null, b: 0, g: 0, lastT: 0, lastM: 0, cal: null, lastSend: 0, roll: 0 };
+const HAND_K = 2.4;   // Handgeschwindigkeit (m/s) → Schwung im Spiel
 const DEG_FULL = 30;   // so viele Grad Drehung = Schläger von der Mitte bis an den Rand
 
 $('sens').value = sens; $('sensV').textContent = sens.toFixed(2);
@@ -144,36 +145,70 @@ $('goBtn').addEventListener('click', async () => {
   });
 });
 
-function recenter() { S.x = 0.2; S.y = 0; S.cal = null; }
+function recenter() { S.x = 0.2; S.y = 0; S.cal = null; S.hv = { x: 0, y: 0, z: 0 }; }
 
-// „Oben“ im Handy-Koordinatensystem aus beta/gamma (Schwerkraft, auf allen Handys gleich)
 const R = Math.PI / 180;
+const wrapDeg = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+// Zielrichtung aus der Lage des Handys (driftet nicht weg, aber etwas träger)
+function absAim() {
+  if (S.a == null || !S.cal) return null;
+  const yaw = wrapDeg(S.cal.a - S.a), pitch = S.b - S.cal.b;
+  return { x: clamp(0.2 + (flip ? -1 : 1) * yaw / DEG_FULL * sens, -1, 1), y: clamp(pitch / DEG_FULL * sens, -1, 1) };
+}
+// Handy-Achsen → Raum: rechts, vorne (Richtung Laptop), oben
+function toWorld(a) {
+  const al = ((S.a != null && S.cal ? S.a - S.cal.a : 0)) * R, be = (S.b || 0) * R, ga = (S.g || 0) * R;
+  const x1 = a.x * Math.cos(ga) + a.z * Math.sin(ga), y1 = a.y, z1 = -a.x * Math.sin(ga) + a.z * Math.cos(ga);
+  const y2 = y1 * Math.cos(be) - z1 * Math.sin(be), z2 = y1 * Math.sin(be) + z1 * Math.cos(be);
+  return { x: x1 * Math.cos(al) - y2 * Math.sin(al), y: x1 * Math.sin(al) + y2 * Math.cos(al), z: z2 };
+}
+
 addEventListener('deviceorientation', e => {
   if (e.beta == null) return;
-  const b = e.beta * R, g = (e.gamma || 0) * R;
+  S.a = e.alpha; S.b = e.beta; S.g = e.gamma || 0;
+  const b = e.beta * R, g = S.g * R;
   S.up = { x: -Math.cos(b) * Math.sin(g), y: Math.sin(b), z: Math.cos(b) * Math.cos(g) };
-  S.roll = clamp((e.gamma || 0) / 45, -1, 1);
+  S.roll = clamp(S.g / 45, -1, 1);
+  if (!S.cal && e.alpha != null) S.cal = { a: e.alpha, b: e.beta };
   if (!sensorSeen && cmd && cmd.open) status('Verbunden ✓ – halte das Handy Richtung Laptop.');
   sensorSeen = true;
-  // Rückfall ohne Gyroskop: Ausrichtung direkt (älteres Verfahren)
-  if (!gyroSeen && e.alpha != null) {
-    if (!S.cal) S.cal = { a: e.alpha, b: e.beta };
-    let yaw = S.cal.a - e.alpha; while (yaw > 180) yaw -= 360; while (yaw < -180) yaw += 360;
-    const nx = clamp(0.2 + (flip ? -1 : 1) * yaw / DEG_FULL * sens, -1, 1), ny = clamp((e.beta - S.cal.b) / DEG_FULL * sens, -1, 1);
-    const now = performance.now(), dt = Math.max(0.008, (now - (S.lastT || now - 16)) / 1000);
-    S.vx = (nx - S.x) / dt; S.vy = (ny - S.y) / dt; S.x = nx; S.y = ny; S.lastT = now;
+  // Rückfall ohne Gyroskop: Zielen direkt aus der Lage
+  if (!gyroSeen) {
+    const t = absAim(); if (!t) return;
+    const now = performance.now(), dt = Math.max(0.008, (now - (S.lastT || now - 16)) / 1000); S.lastT = now;
+    S.gvx = (t.x - S.x) / dt; S.gvy = (t.y - S.y) / dt; S.x = t.x; S.y = t.y;
     output('Ausrichtung');
   }
 });
 
-// Gyroskop: Drehgeschwindigkeit (Grad/s) → Schläger bewegen und Schwunggeschwindigkeit
+// Echte Handbewegung (wie die Wii): Beschleunigung ohne Schwerkraft, im Raum, kurz aufaddiert = Schwunggeschwindigkeit
+function handMotion(e, dt) {
+  const ag = e.accelerationIncludingGravity, la = e.acceleration;
+  // Vorzeichen der Sensoren ist je nach Handy verschieden – an der Schwerkraft erkennen
+  if (ag && ag.x != null) {
+    const d = ag.x * S.up.x + ag.y * S.up.y + ag.z * S.up.z;
+    if (Math.abs(d) > 6) S.gs = d > 0 ? 1 : -1;
+  }
+  let a;
+  if (la && la.x != null) a = { x: la.x * S.gs, y: la.y * S.gs, z: la.z * S.gs };
+  else if (ag && ag.x != null) a = { x: ag.x * S.gs - 9.81 * S.up.x, y: ag.y * S.gs - 9.81 * S.up.y, z: ag.z * S.gs - 9.81 * S.up.z };
+  else return;
+  const w = toWorld(a);
+  const dzn = v => Math.abs(v) < 0.6 ? 0 : v - Math.sign(v) * 0.6;   // Rauschen weg
+  const keep = Math.exp(-dt / 0.22);                                    // vergisst alte Bewegung schnell
+  S.hv.x = (S.hv.x + dzn(w.x) * dt) * keep;
+  S.hv.y = (S.hv.y + dzn(w.y) * dt) * keep;
+  S.hv.z = (S.hv.z + dzn(w.z) * dt) * keep;
+}
+
 addEventListener('devicemotion', e => {
-  const rr = e.rotationRate;
   motionEvents++;
+  const now = performance.now();
+  const dt = S.lastM ? clamp((now - S.lastM) / 1000, 0.001, 0.05) : 0.016; S.lastM = now;
+  handMotion(e, dt);
+  const rr = e.rotationRate;
   if (!rr || rr.alpha == null) return;
   gyroSeen = true; sensorSeen = true;
-  const now = performance.now();
-  const dt = S.lastT ? clamp((now - S.lastT) / 1000, 0.001, 0.05) : 0.016; S.lastT = now;
   // Drehvektor im Handy-System: x = um die kurze Kante, y = um die lange Kante, z = aus dem Bildschirm
   const w = { x: rr.beta || 0, y: rr.gamma || 0, z: rr.alpha || 0 }, up = S.up;
   // Drehen um die Senkrechte (= links/rechts), egal wie das Handy gekippt ist
@@ -181,13 +216,14 @@ addEventListener('devicemotion', e => {
   // Kippen um die waagerechte Querachse (= hoch/runter)
   let rx = 1 - up.x * up.x, ry = -up.x * up.y, rz = -up.x * up.z; const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
   let pitch = w.x * rx + w.y * ry + w.z * rz;
-  // ganz kleine Bewegungen dämpfen (Zittern), echte Bewegungen 1:1
-  const soft = v => { const a = Math.abs(v), t = 4; return a < t ? v * a / t : v; };
+  const soft = v => { const a = Math.abs(v), t = 4; return a < t ? v * a / t : v; };   // Zittern dämpfen
   yaw = soft(yaw); pitch = soft(pitch);
   const k = sens / DEG_FULL;
-  S.vx = -yaw * k * (flip ? -1 : 1); S.vy = pitch * k;
-  // am Rand hängen bleiben (wie eine Maus am Bildschirmrand) → automatisches Nachzentrieren
-  S.x = clamp(S.x + S.vx * dt, -1, 1); S.y = clamp(S.y + S.vy * dt, -1, 1);
+  S.gvx = -yaw * k * (flip ? -1 : 1); S.gvy = pitch * k;
+  // Zielen: Gyro für schnelle Reaktion, Lage zieht sanft zurück → keine Drift, geradeaus = Mitte
+  S.x = clamp(S.x + S.gvx * dt, -1, 1); S.y = clamp(S.y + S.gvy * dt, -1, 1);
+  const t = absAim();
+  if (t) { const f = 1 - Math.exp(-dt / 0.35); S.x += (t.x - S.x) * f; S.y += (t.y - S.y) * f; }
   output('Gyro');
 });
 
@@ -201,11 +237,14 @@ function showSensor(mode) {
 function output(mode) {
   const now = performance.now();
   $('dot').style.left = (50 + S.x * 45) + '%'; $('dot').style.top = (50 - S.y * 40) + '%';
-  $('speed').style.width = clamp(Math.hypot(S.vx, S.vy) / 12 * 100, 0, 100) + '%';
+  // Schwung = echte Handbewegung + etwas Handgelenk-Drehung
+  const fl = flip ? -1 : 1;
+  const vx = S.hv.x * HAND_K * fl + S.gvx * 0.5, vy = S.hv.z * HAND_K + S.gvy * 0.5, vf = Math.max(0, S.hv.y) * HAND_K;
+  $('speed').style.width = clamp(Math.hypot(vx, vy, vf) / 12 * 100, 0, 100) + '%';
   showSensor(mode);
   if (now - S.lastSend >= 12) {
     S.lastSend = now;
-    sendMot({ k: 'p', x: +S.x.toFixed(4), y: +S.y.toFixed(4), vx: +S.vx.toFixed(3), vy: +S.vy.toFixed(3), r: +S.roll.toFixed(3) });
+    sendMot({ k: 'p', x: +S.x.toFixed(4), y: +S.y.toFixed(4), vx: +vx.toFixed(3), vy: +vy.toFixed(3), vf: +vf.toFixed(3), r: +S.roll.toFixed(3) });
   }
 }
 
